@@ -7,74 +7,91 @@ import android.content.*;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.widget.*;
+import android.os.*;
+import android.media.AudioManager;
 
 public class FahzyIME extends InputMethodService {
 
     LinearLayout root;
     boolean shift = false;
 
-    int bg = Color.rgb(10,10,14);
-    int key = Color.rgb(35,35,44);
-    int purple = Color.rgb(125,85,255);
+    int bg,key,purple,height,radius;
+    int dp(float n) {
+        return (int)(n*getResources().getDisplayMetrics().density);
+    }
 
-    int dp(int n) {
-        return (int)(n * getResources().getDisplayMetrics().density);
+    void loadSettings() {
+        bg = KeyboardPrefs.background(this);
+        key = KeyboardPrefs.keyColor(this);
+        purple = KeyboardPrefs.accent(this);
+        height = KeyboardPrefs.number(this,"height",52);
+        radius = KeyboardPrefs.number(this,"radius",9);
     }
 
     @Override
     public View onCreateInputView() {
+        loadSettings();
+
         root = new LinearLayout(this);
-        root.setOrientation(1);
-        root.setPadding(4,8,4,8);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(4),dp(6),dp(4),dp(6));
         root.setBackgroundColor(bg);
 
-        LinearLayout toolbar = new LinearLayout(this);
+        if (KeyboardPrefs.enabled(this,"toolbar",true)) {
+            LinearLayout toolbar = new LinearLayout(this);
+            button(toolbar,"✦ FAHZY AI",purple,2,this::openChatGPT);
+            button(toolbar,"COPY",key,1,this::copyText);
 
-        button(toolbar,"✦ FAHZY AI",purple,2, this::openChatGPT);
-        button(toolbar,"COPY",key,1,this::copyText);
+            if (KeyboardPrefs.enabled(this,"emoji",true)) {
+                button(toolbar,"☺",key,1,() -> type("😊"));
+            }
 
-        root.addView(toolbar,row());
+            root.addView(toolbar,row(42));
+        }
+
+        if (KeyboardPrefs.enabled(this,"number_row",false)) {
+            addRow("1234567890");
+        }
 
         addRow("qwertyuiop");
         addRow("asdfghjkl");
 
-        LinearLayout r = new LinearLayout(this);
+        LinearLayout third = new LinearLayout(this);
 
-        button(r,"⇧",purple,13,() -> {
+        button(third,"⇧",purple,13,() -> {
             shift = !shift;
-            updateShift();
+            refresh();
         });
 
         for(char c : "zxcvbnm".toCharArray()) {
             String s = String.valueOf(c);
-            button(r,shift ? s.toUpperCase() : s,key,10,
+            button(third,shift?s.toUpperCase():s,key,10,
                 () -> type(s));
         }
 
-        button(r,"⌫",purple,13,() -> {
+        button(third,"⌫",purple,13,() -> {
             InputConnection ic = getCurrentInputConnection();
             if(ic != null) ic.deleteSurroundingText(1,0);
         });
 
-        root.addView(r,row());
+        root.addView(third,row(height));
 
         LinearLayout bottom = new LinearLayout(this);
-
         button(bottom,"?123",key,14,() -> type("?"));
         button(bottom,",",key,8,() -> type(","));
         button(bottom,"SPACE",key,45,() -> type(" "));
         button(bottom,".",key,8,() -> type("."));
         button(bottom,"↵",purple,15,() -> type("\n"));
 
-        root.addView(bottom,row());
+        root.addView(bottom,row(height));
 
         return root;
     }
 
-    LinearLayout.LayoutParams row() {
+    LinearLayout.LayoutParams row(int h) {
         LinearLayout.LayoutParams p =
-            new LinearLayout.LayoutParams(-1,dp(48));
-        p.setMargins(0,dp(3),0,dp(3));
+            new LinearLayout.LayoutParams(-1,dp(h));
+        p.setMargins(0,dp(2),0,dp(2));
         return p;
     }
 
@@ -83,13 +100,15 @@ public class FahzyIME extends InputMethodService {
 
         TextView b = new TextView(this);
         b.setText(text);
-        b.setTextColor(Color.WHITE);
+        b.setTextColor(
+            KeyboardPrefs.theme(this).equals("Light")
+                ? Color.rgb(25,25,35) : Color.WHITE);
         b.setTextSize(14);
         b.setGravity(Gravity.CENTER);
 
         GradientDrawable shape = new GradientDrawable();
         shape.setColor(color);
-        shape.setCornerRadius(dp(9));
+        shape.setCornerRadius(dp(radius));
         b.setBackground(shape);
 
         LinearLayout.LayoutParams p =
@@ -97,7 +116,32 @@ public class FahzyIME extends InputMethodService {
         p.setMargins(dp(2),dp(2),dp(2),dp(2));
 
         parent.addView(b,p);
-        b.setOnClickListener(v -> action.run());
+
+        b.setOnClickListener(v -> {
+            if (KeyboardPrefs.enabled(this,"sound",false)) {
+                v.playSoundEffect(
+                    android.view.SoundEffectConstants.CLICK);
+            }
+
+            if (KeyboardPrefs.enabled(this,"vibration",true)) {
+                try {
+                    Vibrator vibrator = (Vibrator)
+                        getSystemService(VIBRATOR_SERVICE);
+
+                    if (vibrator != null && vibrator.hasVibrator()) {
+                        if (Build.VERSION.SDK_INT >= 26) {
+                            vibrator.vibrate(
+                                VibrationEffect.createOneShot(
+                                    20,VibrationEffect.DEFAULT_AMPLITUDE));
+                        } else {
+                            vibrator.vibrate(20);
+                        }
+                    }
+                } catch(Exception ignored) {}
+            }
+
+            action.run();
+        });
     }
 
     void addRow(String letters) {
@@ -105,14 +149,14 @@ public class FahzyIME extends InputMethodService {
 
         for(char c : letters.toCharArray()) {
             String s = String.valueOf(c);
-            button(r,shift ? s.toUpperCase() : s,key,10,
+            button(r,shift?s.toUpperCase():s,key,10,
                 () -> type(s));
         }
 
-        root.addView(r,row());
+        root.addView(r,row(height));
     }
 
-    void updateShift() {
+    void refresh() {
         setInputView(onCreateInputView());
     }
 
@@ -120,32 +164,33 @@ public class FahzyIME extends InputMethodService {
         InputConnection ic = getCurrentInputConnection();
 
         if(ic != null) {
+            boolean caps = shift ||
+                (KeyboardPrefs.enabled(this,"auto_caps",true)
+                && value.length()==1
+                && ic.getTextBeforeCursor(1,0).length()==0);
+
             ic.commitText(
-                shift ? value.toUpperCase() : value,1
-            );
+                caps ? value.toUpperCase() : value,1);
         }
 
-        if(shift && value.length() == 1) {
+        if(shift && value.length()==1) {
             shift = false;
-            updateShift();
+            refresh();
         }
     }
 
     void copyText() {
         InputConnection ic = getCurrentInputConnection();
-
         if(ic == null) return;
 
         CharSequence text = ic.getTextBeforeCursor(500,0);
-
         if(text != null) {
             android.content.ClipboardManager cm =
                 (android.content.ClipboardManager)
                 getSystemService(CLIPBOARD_SERVICE);
 
             cm.setPrimaryClip(
-                ClipData.newPlainText("Fahzy AI",text)
-            );
+                ClipData.newPlainText("Fahzy AI",text));
 
             Toast.makeText(this,"Copied!",
                 Toast.LENGTH_SHORT).show();
