@@ -82,6 +82,10 @@ public class SettingsActivity extends Activity {
         toggle("Emoji Shortcut","Show emoji shortcut",
             "emoji",true);
 
+        toggle("Clipboard Shortcut",
+            "Show clipboard toolbar button",
+            "clipboard",true);
+
         section("TYPING EXPERIENCE");
 
         toggle("Auto Capitalization",

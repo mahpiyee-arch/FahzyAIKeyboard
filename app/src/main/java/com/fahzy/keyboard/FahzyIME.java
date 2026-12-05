@@ -41,9 +41,12 @@ public class FahzyIME extends InputMethodService {
             LinearLayout toolbar = new LinearLayout(this);
             button(toolbar,"✦ FAHZY AI",purple,2,this::openChatGPT);
             button(toolbar,"COPY",key,1,this::copyText);
+            if (KeyboardPrefs.enabled(this,"clipboard",true)) {
+                button(toolbar,"CLIP",key,1,this::openClipboard);
+            }
 
             if (KeyboardPrefs.enabled(this,"emoji",true)) {
-                button(toolbar,"☺",key,1,() -> type("😊"));
+                button(toolbar,"☺",key,1,this::openEmojiPicker);
             }
 
             root.addView(toolbar,row(42));
@@ -191,10 +194,82 @@ public class FahzyIME extends InputMethodService {
 
             cm.setPrimaryClip(
                 ClipData.newPlainText("Fahzy AI",text));
+            ClipboardStore.add(this,text.toString());
 
             Toast.makeText(this,"Copied!",
                 Toast.LENGTH_SHORT).show();
         }
+    }
+
+
+    void openClipboard() {
+        java.util.ArrayList<String> history =
+            ClipboardStore.get(this);
+
+        if (history.isEmpty()) {
+            Toast.makeText(this,"Clipboard is empty",
+                Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        String[] items = history.toArray(new String[0]);
+
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Fahzy Clipboard")
+            .setItems(items,(dialog,which) -> {
+                InputConnection ic = getCurrentInputConnection();
+                if (ic != null) ic.commitText(items[which],1);
+            })
+            .setNeutralButton("CLEAR HISTORY",(dialog,which) -> {
+                ClipboardStore.clear(this);
+                Toast.makeText(this,"History cleared",
+                    Toast.LENGTH_SHORT).show();
+            })
+            .setNegativeButton("CLOSE",null)
+            .show();
+    }
+
+    void openEmojiPicker() {
+        String[] emojis = {
+            "😀","😂","😎","😍","🥰","🤔","😹","😭",
+            "😡","😴","🥳","😏","❤️","🔥","✨","👍",
+            "👏","🙏","💀","💯","🎉","🚀","😊","😉",
+            "💖","💔","🌹","⭐","🤝","🙃","🤣","😇"
+        };
+
+        android.widget.GridLayout grid =
+            new android.widget.GridLayout(this);
+        grid.setColumnCount(4);
+        grid.setPadding(dp(8),dp(8),dp(8),dp(8));
+
+        android.app.AlertDialog dialog =
+            new android.app.AlertDialog.Builder(this)
+                .setTitle("Emoji")
+                .setView(grid)
+                .setNegativeButton("CLOSE",null)
+                .create();
+
+        for (String emoji : emojis) {
+            TextView item = new TextView(this);
+            item.setText(emoji);
+            item.setTextSize(27);
+            item.setGravity(Gravity.CENTER);
+
+            android.widget.GridLayout.LayoutParams params =
+                new android.widget.GridLayout.LayoutParams();
+
+            params.width = dp(65);
+            params.height = dp(58);
+
+            grid.addView(item,params);
+
+            item.setOnClickListener(v -> {
+                type(emoji);
+                dialog.dismiss();
+            });
+        }
+
+        dialog.show();
     }
 
     void openChatGPT() {
